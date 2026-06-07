@@ -34,20 +34,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lily.timecard.data.Member
 import com.lily.timecard.data.Repository
+import com.lily.timecard.pasori.PasoriManager
+import com.lily.timecard.pasori.PasoriState
 import com.lily.timecard.ui.theme.DangerColor
 import kotlinx.coroutines.launch
 
 @Composable
 fun MembersScreen(
     repository: Repository,
-    nfcAvailable: Boolean,
-    scannedCardId: String?,
-    onScannedCardConsumed: () -> Unit,
+    pasoriManager: PasoriManager,
     onBack: () -> Unit,
     onChangePin: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val members by repository.memberDao.observeAll().collectAsState(initial = emptyList())
+    val readerState by pasoriManager.state.collectAsState()
 
     var userId by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
@@ -56,11 +57,12 @@ fun MembersScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Member?>(null) }
 
-    LaunchedEffect(scannedCardId) {
-        if (listening && scannedCardId != null) {
-            cardId = scannedCardId
-            listening = false
-            onScannedCardConsumed()
+    LaunchedEffect(Unit) {
+        pasoriManager.cardScanned.collect { scanned ->
+            if (listening) {
+                cardId = scanned
+                listening = false
+            }
         }
     }
 
@@ -91,11 +93,11 @@ fun MembersScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                if (nfcAvailable) {
+                                if (readerState is PasoriState.Connected) {
                                     listening = true
                                     errorMessage = null
                                 } else {
-                                    errorMessage = "この端末はNFCに対応していません"
+                                    errorMessage = "カードリーダーが接続されていません"
                                 }
                             },
                             modifier = Modifier.weight(1f)

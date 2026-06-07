@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -21,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lily.timecard.data.Repository
+import com.lily.timecard.pasori.PasoriManager
+import com.lily.timecard.pasori.PasoriState
 import com.lily.timecard.ui.theme.DangerColor
 import com.lily.timecard.ui.theme.SuccessColor
 import kotlinx.coroutines.delay
@@ -43,37 +47,43 @@ import java.util.Locale
 @Composable
 fun MainScreen(
     repository: Repository,
-    nfcAvailable: Boolean,
-    nfcEnabled: Boolean,
-    scannedCardId: String?,
-    onScannedCardConsumed: () -> Unit,
+    pasoriManager: PasoriManager,
+    onConnectRequested: () -> Unit,
+    onDisconnectRequested: () -> Unit,
     onOpenRecords: () -> Unit,
     onOpenMembers: () -> Unit
 ) {
     var mode by remember { mutableStateOf(Repository.StampMode.IN) }
-    var status by remember { mutableStateOf("ICカードを端末にかざしてください") }
+    var status by remember { mutableStateOf("ICカードをリーダーにかざしてください") }
     var statusType by remember { mutableStateOf(StatusType.NORMAL) }
     var resultOverlay by remember { mutableStateOf<StampOverlay?>(null) }
 
-    LaunchedEffect(scannedCardId) {
-        val cardId = scannedCardId ?: return@LaunchedEffect
-        when (val result = repository.stampByCardId(cardId, mode)) {
-            is Repository.StampResult.Success -> {
-                val action = if (result.mode == Repository.StampMode.IN) "通所" else "帰宅"
-                status = "${result.member.name} — $action ${result.time}"
-                statusType = StatusType.SUCCESS
-                resultOverlay = StampOverlay(result.member.name, "${action}しました", result.time, result.mode)
-            }
-            Repository.StampResult.UnknownCard -> {
-                status = "未登録カード: $cardId"
-                statusType = StatusType.ERROR
-                resultOverlay = StampOverlay("", "未登録のカードです", "ID: $cardId", Repository.StampMode.OUT)
+    val readerState by pasoriManager.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        pasoriManager.cardScanned.collect { cardId ->
+            when (val result = repository.stampByCardId(cardId, mode)) {
+                is Repository.StampResult.Success -> {
+                    val action = if (result.mode == Repository.StampMode.IN) "通所" else "帰宅"
+                    status = "${result.member.name} — $action ${result.time}"
+                    statusType = StatusType.SUCCESS
+                    resultOverlay = StampOverlay(result.member.name, "${action}しました", result.time, result.mode)
+                }
+                Repository.StampResult.UnknownCard -> {
+                    status = "未登録カード: $cardId"
+                    statusType = StatusType.ERROR
+                    resultOverlay = StampOverlay("", "未登録のカードです", "ID: $cardId", Repository.StampMode.OUT)
+                }
             }
         }
-        onScannedCardConsumed()
-        delay(4000)
-        status = modeLabel(mode)
-        statusType = StatusType.NORMAL
+    }
+
+    LaunchedEffect(status, statusType) {
+        if (statusType != StatusType.NORMAL) {
+            delay(4000)
+            status = modeLabel(mode)
+            statusType = StatusType.NORMAL
+        }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -86,7 +96,7 @@ fun MainScreen(
             }
         )
 
-        NfcStatusBar(nfcAvailable = nfcAvailable, nfcEnabled = nfcEnabled)
+        ReaderStatusBar(state = readerState, onConnect = onConnectRequested, onDisconnect = onDisconnectRequested)
 
         Column(
             Modifier.weight(1f).fillMaxWidth(),
@@ -157,11 +167,12 @@ fun AppHeader(title: String, actions: @Composable Row.() -> Unit) {
 }
 
 @Composable
-private fun NfcStatusBar(nfcAvailable: Boolean, nfcEnabled: Boolean) {
-    val (color, label) = when {
-        !nfcAvailable -> DangerColor to "この端末はNFCに対応していません"
-        !nfcEnabled -> DangerColor to "NFCがOFFです — 設定からONにしてください"
-        else -> SuccessColor to "NFC待機中 — カードをかざしてください"
+private fun ReaderStatusBar(state: PasoriState, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    val (color, label) = when (state) {
+        is PasoriState.Connected -> SuccessColor to "接続中 — カード待機中"
+        is PasoriState.Connecting -> Color(0xFFF59E0B) to "接続中…"
+        is PasoriState.Error -> DangerColor to state.message
+        PasoriState.Disconnected -> Color(0xFF94A3B8) to "カードリーダー未接続"
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -171,6 +182,12 @@ private fun NfcStatusBar(nfcAvailable: Boolean, nfcEnabled: Boolean) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        if (state is PasoriState.Connected) {
+            OutlinedButton(onClick = onDisconnect) { Text("切断") }
+        } else {
+            Button(onClick = onConnect) { Text("リーダー接続") }
+        }
     }
 }
 

@@ -9,16 +9,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.lily.timecard.data.Repository
+import com.lily.timecard.pasori.PasoriManager
 
 enum class Screen { MAIN, RECORDS, MEMBERS }
 
 @Composable
 fun TimeCardApp(
     repository: Repository,
-    nfcAvailable: Boolean,
-    nfcEnabled: Boolean,
-    scannedCardId: String?,
-    onScannedCardConsumed: () -> Unit
+    pasoriManager: PasoriManager,
+    onConnectRequested: () -> Unit,
+    onDisconnectRequested: () -> Unit
 ) {
     var screen by remember { mutableStateOf(Screen.MAIN) }
     var pinTarget by remember { mutableStateOf<Screen?>(null) }
@@ -28,19 +28,16 @@ fun TimeCardApp(
         when (screen) {
             Screen.MAIN -> MainScreen(
                 repository = repository,
-                nfcAvailable = nfcAvailable,
-                nfcEnabled = nfcEnabled,
-                scannedCardId = scannedCardId,
-                onScannedCardConsumed = onScannedCardConsumed,
+                pasoriManager = pasoriManager,
+                onConnectRequested = onConnectRequested,
+                onDisconnectRequested = onDisconnectRequested,
                 onOpenRecords = { pinTarget = Screen.RECORDS },
                 onOpenMembers = { pinTarget = Screen.MEMBERS }
             )
             Screen.RECORDS -> RecordsScreen(repository = repository, onBack = { screen = Screen.MAIN })
             Screen.MEMBERS -> MembersScreen(
                 repository = repository,
-                nfcAvailable = nfcAvailable,
-                scannedCardId = scannedCardId,
-                onScannedCardConsumed = onScannedCardConsumed,
+                pasoriManager = pasoriManager,
                 onBack = { screen = Screen.MAIN },
                 onChangePin = { showPinChange = true }
             )
